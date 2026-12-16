@@ -1,117 +1,101 @@
 # Détecteur d'attaques dans des logs
 
-Outil en ligne de commande, écrit en Python sans aucune dépendance, qui lit des logs **SSH** (`auth.log`) ou **web** (Apache et Nginx) et repère les attaques : force brute, compte compromis, énumération d'utilisateurs, scans, injections SQL, XSS, traversée de répertoires, recherche de fichiers sensibles.
+Un petit outil en Python qui lit des logs de serveur et signale ce qui ressemble à une attaque.
 
-Chaque alerte a une gravité, des lignes de log en preuve et la technique **MITRE ATT&CK** correspondante. Le rapport sort dans la console, en JSON (pour un SIEM ou un script) ou en page HTML.
+J'ai commencé ce projet parce qu'en regardant le `auth.log` d'une machine exposée sur Internet, on voit défiler des centaines de tentatives de connexion SSH par jour, et c'est impossible à suivre à l'œil. Je voulais un outil qui fasse le tri : qu'est-ce qui est du bruit de fond, qu'est-ce qui mérite qu'on s'y arrête, et surtout est-ce qu'une attaque a réussi.
 
-![Rapport HTML généré à partir du log web d'exemple](docs/rapport.png)
+Il prend en charge deux types de logs :
+- les logs SSH (`/var/log/auth.log` sur Debian/Ubuntu)
+- les logs d'accès web d'Apache ou de Nginx
 
-## Démarrage rapide
+Pas de dépendance à installer, juste Python 3.10 ou plus.
+
+## Utilisation
 
 ```bash
-git clone https://github.com/Niniblbl/Detecteur-d-attaques-dans-des-logs.git
-cd Detecteur-d-attaques-dans-des-logs
-
 python -m detecteur exemples/auth.log --annee 2026
-python -m detecteur exemples/access.log --format html -o rapport.html
 ```
 
-Résultat sur le log SSH d'exemple :
+Ce qui donne :
 
 ```
-Fichier analysé : exemples/auth.log (format ssh)
-211 événements lus, 0 lignes ignorées.
-
 5 alerte(s) : 1 critique, 3 haute, 1 moyenne
 
 CRITIQUE Connexion réussie après une force brute  [192.0.2.77]
          Le compte « deploy » s'est connecté après 18 échecs depuis la même IP. Le mot de passe a
          probablement été deviné : isoler la machine et changer le mot de passe.
-         15/12 10:05:01 → 15/12 10:05:38 · MITRE T1078 Valid Accounts
 
 HAUTE    Force brute SSH  [203.0.113.45]
          40 échecs de connexion en moins de 60 s (40 au total). Comptes visés : root.
-         14/12 11:12:02 → 14/12 11:12:57 · MITRE T1110.001 Brute Force : Password Guessing
 ...
 ```
 
-Python 3.10 ou plus récent suffit, aucun `pip install` n'est nécessaire.
-
-## Ce qui est détecté
-
-| Règle | Log | Gravité | Comment | MITRE ATT&CK |
-|---|---|---|---|---|
-| Force brute SSH | SSH | Haute | ≥ 5 échecs depuis une IP en moins de 60 s | T1110.001 |
-| Connexion après force brute | SSH | **Critique** | Connexion réussie précédée d'une rafale d'échecs récents depuis la même IP | T1078 |
-| Énumération de comptes | SSH | Moyenne | ≥ 4 noms d'utilisateur inexistants testés par une IP | T1110.003 |
-| Injection SQL | Web | Haute, ou critique si réponse 2xx | `UNION SELECT`, `' OR '1'='1`, `SLEEP(`, `DROP TABLE`… | T1190 |
-| XSS | Web | Haute | `<script`, `onerror=`, `javascript:`, `document.cookie`… | T1190 |
-| Traversée de répertoires | Web | Haute, ou critique si réponse 2xx | `../`, `/etc/passwd`, `win.ini`… | T1190 |
-| Injection de commandes | Web | Haute, ou critique si réponse 2xx | `;cat`, `\|id`, `$(whoami)`… | T1190 |
-| Scan de répertoires | Web | Moyenne | ≥ 15 réponses 404 depuis une IP en moins de 60 s | T1595.003 |
-| Fichiers sensibles | Web | Basse, ou haute si réponse 200 | `/.env`, `/.git/`, `wp-login.php`, `phpmyadmin`, sauvegardes… | T1083 |
-| Outil d'attaque | Web | Moyenne | User-Agent de sqlmap, nikto, nmap, gobuster, wpscan… | T1595 |
-
-Quand une requête malveillante reçoit une réponse 2xx, la gravité monte : l'attaque a peut-être abouti, c'est la première chose à vérifier.
-
-## Options
-
-```
-python -m detecteur FICHIER [--type auto|ssh|web] [--format console|json|html] [-o SORTIE]
-                            [--annee 2026] [--seuil-bruteforce 5] [--fenetre-bruteforce 60]
-                            [--seuil-enumeration 4] [--seuil-scan 15] [--fenetre-scan 60]
-```
-
-- Le format du log est **détecté automatiquement**.
-- Les logs syslog n'indiquent pas l'année : `--annee` la précise (année en cours par défaut).
-- Les seuils s'adaptent au serveur : un serveur exposé sur Internet reçoit des tentatives en permanence, un serveur interne beaucoup moins.
-- **Code de sortie** : `1` si une alerte haute ou critique est levée, `0` sinon, `2` en cas d'erreur. On peut donc l'utiliser dans un script ou une tâche planifiée (cron) :
-  ```bash
-  python -m detecteur /var/log/auth.log --format json -o /tmp/alertes.json || echo "Alerte !" | mail -s "SSH" admin@exemple.fr
-  ```
-
-## Comment ça marche
-
-```
-detecteur/
-├── parsers.py   lecture des lignes (expressions régulières) → événements datés
-├── rules.py     règles de détection, seuils, correspondance MITRE ATT&CK
-├── report.py    rapports console, JSON et HTML
-└── cli.py       ligne de commande
-exemples/        logs d'exemple et le script qui les génère
-tests/           tests automatisés (pytest)
-```
-
-1. **Lecture** : chaque ligne est découpée par une expression régulière. Les lignes inconnues sont ignorées et comptées, l'outil ne plante pas sur un log abîmé.
-2. **Fenêtre glissante** : pour la force brute et les scans, l'outil cherche la période de N secondes qui contient le plus d'événements pour chaque IP. C'est un algorithme à deux pointeurs, linéaire, donc rapide même sur de gros fichiers.
-3. **Signatures** : les URL sont décodées deux fois (`%2527` → `%27` → `'`) avant d'être comparées aux motifs d'attaque, pour déjouer le double encodage.
-4. **Sécurité du rapport** : le contenu des logs est contrôlé par l'attaquant. Il est donc échappé avant d'être affiché dans le rapport HTML, sinon un simple `<script>` dans une URL s'exécuterait chez la personne qui lit le rapport. Un test le vérifie.
-
-## Logs d'exemple
-
-`exemples/auth.log` et `exemples/access.log` mélangent du trafic normal et des attaques mises en scène : force brute, énumération, compte compromis, scan gobuster, sqlmap, XSS, `.env` exposé…
-
-Toutes les IP attaquantes appartiennent aux plages **réservées à la documentation** (RFC 5737). Pour régénérer les fichiers :
+On peut aussi sortir un rapport HTML ou du JSON :
 
 ```bash
-python exemples/generer_logs.py
+python -m detecteur exemples/access.log --format html -o rapport.html
+python -m detecteur exemples/access.log --format json -o rapport.json
 ```
+
+<img src="docs/rapport.png" alt="Rapport HTML" width="700">
+
+Le format du log est reconnu tout seul. Les seuils se règlent en ligne de commande (`--seuil-bruteforce`, `--fenetre-bruteforce`, etc., voir `--help`), parce qu'un serveur ouvert sur Internet et un serveur interne n'ont pas du tout le même niveau de bruit.
+
+Le programme renvoie le code 1 s'il trouve une alerte grave, ce qui permet de l'utiliser dans un script ou une tâche cron.
+
+## Ce qu'il détecte
+
+Côté SSH :
+- la force brute (beaucoup d'échecs depuis une même IP en peu de temps)
+- une connexion qui réussit juste après une série d'échecs : c'est l'alerte la plus importante, le mot de passe a sans doute été trouvé
+- l'énumération de comptes (une IP qui essaie admin, oracle, pi, test…)
+
+Côté web :
+- injections SQL, XSS, traversée de répertoires (`../../etc/passwd`), injection de commandes
+- les scans de répertoires (rafale de 404)
+- la recherche de fichiers sensibles (`.env`, `.git/`, `wp-login.php`, sauvegardes…)
+- les outils d'attaque qui se trahissent dans leur User-Agent (sqlmap, nikto, gobuster…)
+
+Si une requête malveillante a reçu une réponse 200, l'alerte passe en gravité plus élevée, puisque l'attaque a peut-être fonctionné. Chaque règle est associée à sa technique MITRE ATT&CK (T1110 pour la force brute, T1190 pour les attaques web, etc.).
+
+## Quelques choix techniques
+
+- Pour la force brute et les scans, je cherche pour chaque IP la fenêtre de 60 secondes qui contient le plus d'événements (une fenêtre glissante avec deux pointeurs). Ça évite de déclencher une alerte pour quelqu'un qui se trompe de mot de passe trois fois dans la journée.
+- Pour la connexion après force brute, seuls les échecs des 10 dernières minutes comptent. Sinon, un admin qui s'est trompé 5 fois en deux jours passerait pour un compte compromis.
+- Les URL sont décodées deux fois avant d'être analysées, pour attraper le double encodage (`%2527` → `'`).
+- Le contenu des logs est écrit par l'attaquant, donc il est échappé dans le rapport HTML. Sinon, un `<script>` glissé dans une URL s'exécuterait dans le navigateur de la personne qui lit le rapport.
+
+## Organisation du code
+
+```
+detecteur/parsers.py   lecture des lignes de log
+detecteur/rules.py     les règles de détection
+detecteur/report.py    rapports console, JSON, HTML
+detecteur/cli.py       ligne de commande
+exemples/              logs d'exemple + le script qui les génère
+tests/                 tests (pytest)
+```
+
+## Les logs d'exemple
+
+Les fichiers du dossier `exemples/` sont générés par `exemples/generer_logs.py` : du trafic normal avec quelques attaques mélangées dedans. Les IP des « attaquants » viennent des plages réservées à la documentation (RFC 5737), elles ne correspondent à aucune vraie machine.
 
 ## Tests
 
 ```bash
-pip install -r requirements-dev.txt
+pip install pytest
 python -m pytest
 ```
 
-Les tests couvrent les parseurs, la fenêtre glissante, chaque règle (y compris l'absence de faux positifs sur du trafic normal ou un utilisateur qui se trompe de mot de passe de temps en temps), l'échappement du rapport HTML et la ligne de commande.
+## Ce que j'aimerais ajouter
 
-## Limites et pistes d'amélioration
+- un mode qui suit le log en temps réel, comme `tail -f`
+- la réputation des IP (AbuseIPDB) et leur pays
+- les journaux Windows (événements 4625 et 4624)
+- l'export des règles au format Sigma
 
-- Les signatures web détectent les attaques connues et visibles dans l'URL. Les charges envoyées en POST n'apparaissent pas dans un log d'accès.
-- Pas de suivi en temps réel : l'analyse se fait sur un fichier. Une évolution possible serait un mode `--suivre` qui lit le log en continu comme `tail -f`.
-- Les pistes suivantes : enrichir les IP (géolocalisation, réputation via AbuseIPDB), exporter les règles au format Sigma, prendre en charge les logs Windows (événements 4625 et 4624).
+Les signatures web restent basiques : elles ne voient que ce qui passe dans l'URL, pas le contenu des requêtes POST.
 
-## Auteure
+---
 
-Anita Pessel, étudiante ingénieure informatique et réseaux à l'ISEN Brest. [Mon CV interactif](https://niniblbl.github.io/interractive_cv/)
+Anita Pessel, étudiante en informatique et réseaux à l'ISEN Brest · [mon CV](https://niniblbl.github.io/interractive_cv/)
