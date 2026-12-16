@@ -59,48 +59,45 @@ def to_html(alerts: list[Alert], meta: dict) -> str:
     """Rapport HTML d'une seule page, sans dépendance externe. Tout le contenu du log est échappé."""
     e = html.escape
     stats = summary(alerts)
-    cards = "".join(
-        f'<div class="card {s}"><b>{stats["par_severite"][s]}</b><span>{s}</span></div>' for s in SEVERITIES
+    counts = ", ".join(f"{n} {s}" for s, n in stats["par_severite"].items() if n) or "aucune"
+    ips = "".join(
+        f"<tr><td>{e(ip)}</td><td>{n}</td></tr>" for ip, n in stats["ip_les_plus_signalees"]
     )
-    top = max((n for _, n in stats["ip_les_plus_signalees"]), default=1)
-    bars = "".join(
-        f'<div class="bar"><span>{e(ip)}</span><i style="width:{n / top * 100:.0f}%"></i><b>{n}</b></div>'
-        for ip, n in stats["ip_les_plus_signalees"]
-    ) or "<p>Aucune.</p>"
     rows = "".join(
-        f"""<details class="alert {a.severity}"><summary><em>{e(a.severity)}</em><strong>{e(a.title)}</strong>
-<code>{e(a.ip)}</code><time>{a.first_seen:%d/%m %H:%M:%S}</time></summary>
-<p>{e(a.detail)}</p><p class="mitre">MITRE ATT&amp;CK : {e(a.mitre)} · {a.count} occurrence(s)</p>
-<pre>{e(chr(10).join(a.evidence))}</pre></details>"""
+        f"""<tr class="{a.severity}">
+<td class="sev">{e(a.severity)}</td><td>{e(a.title)}</td><td>{e(a.ip)}</td>
+<td>{a.first_seen:%d/%m %H:%M:%S}</td><td>{a.count}</td></tr>
+<tr class="info"><td></td><td colspan="4">{e(a.detail)}<br><small>{e(a.mitre)}</small>
+<pre>{e(chr(10).join(a.evidence))}</pre></td></tr>"""
         for a in alerts
-    ) or '<p class="ok">Aucune activité suspecte détectée.</p>'
+    )
+    table = (f"<table class=\"alerts\"><colgroup><col style=\"width:85px\"><col><col style=\"width:120px\"><col style=\"width:110px\"><col style=\"width:40px\"></colgroup><tr><th>Gravité</th><th>Alerte</th><th>IP</th><th>Début</th><th>Nb</th></tr>{rows}</table>"
+             if alerts else "<p>Rien de suspect dans ce fichier.</p>")
     return f"""<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rapport d'analyse — {e(meta['fichier'])}</title>
+<title>Rapport - {e(meta['fichier'])}</title>
 <style>
-:root{{color-scheme:light dark;--bg:light-dark(#f7f7f5,#121417);--ink:light-dark(#16181c,#eceef1);--soft:light-dark(#5d636c,#9aa1ab);
---panel:light-dark(#fff,#1b1e23);--line:light-dark(#e3e4e6,#2c3037);--crit:#d62839;--high:#e8590c;--med:#d9a400;--low:#1c7ed6}}
-*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}}
-main{{max-width:1000px;margin:0 auto;padding:32px 16px}}h1{{font-size:32px;margin:0 0 4px}}h2{{margin:32px 0 12px}}
-.meta{{color:var(--soft);margin:0}}.cards{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:24px}}
-.card{{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;border-top:5px solid}}
-.card b{{display:block;font-size:34px}}.card span{{color:var(--soft);text-transform:capitalize}}
-.critique{{border-color:var(--crit)}}.haute{{border-color:var(--high)}}.moyenne{{border-color:var(--med)}}.basse{{border-color:var(--low)}}
-.card.critique,.card.haute,.card.moyenne,.card.basse{{border-left-color:var(--line);border-right-color:var(--line);border-bottom-color:var(--line)}}
-.bar{{display:grid;grid-template-columns:140px minmax(0,1fr) 50px;gap:10px;align-items:center;margin:6px 0}}
-.bar i{{height:14px;background:var(--ink);border-radius:4px;opacity:.75}}.bar span{{font-family:ui-monospace,monospace}}
-.alert{{background:var(--panel);border:1px solid var(--line);border-left:6px solid;border-radius:10px;margin:10px 0;padding:0 16px}}
-.alert.critique{{border-left-color:var(--crit)}}.alert.haute{{border-left-color:var(--high)}}.alert.moyenne{{border-left-color:var(--med)}}.alert.basse{{border-left-color:var(--low)}}
-summary{{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 0;cursor:pointer}}
-summary em{{font-style:normal;font-weight:700;text-transform:uppercase;font-size:13px;width:80px}}summary time{{margin-left:auto;color:var(--soft)}}
-pre{{background:var(--bg);border-radius:8px;padding:12px;overflow-x:auto;font-size:13px}}.mitre{{color:var(--soft)}}
-@media(max-width:600px){{.cards{{grid-template-columns:repeat(2,minmax(0,1fr))}}.bar{{grid-template-columns:110px minmax(0,1fr) 40px}}}}
-</style></head><body><main>
+body{{font:15px/1.45 Georgia,serif;max-width:900px;margin:30px auto;padding:0 15px;color:#222;background:#fff}}
+h1{{font-size:22px;margin:0}}h2{{font-size:17px;margin:28px 0 8px;border-bottom:1px solid #999}}
+p.meta{{color:#666;margin:4px 0 0}}
+table{{border-collapse:collapse;width:100%;font:14px/1.4 Verdana,sans-serif}}
+th{{text-align:left;border-bottom:2px solid #222;padding:4px 6px}}
+td{{padding:4px 6px;vertical-align:top}}tr.info td{{border-bottom:1px solid #ddd;padding-bottom:10px;color:#444}}
+td.sev{{font-weight:bold;text-transform:uppercase;font-size:12px;white-space:nowrap}}
+.critique .sev{{color:#b00}}.haute .sev{{color:#c60}}.moyenne .sev{{color:#875f00}}.basse .sev{{color:#357}}
+pre{{font-size:12px;background:#f4f4f4;padding:6px;margin:6px 0 0;white-space:pre-wrap;word-break:break-all}}
+.alerts{{table-layout:fixed}}
+small{{color:#777}}.ips{{width:auto}}.ips td:last-child{{text-align:right;padding-left:30px}}
+@media (prefers-color-scheme:dark){{body{{background:#1a1a1a;color:#ddd}}th{{border-color:#ddd}}tr.info td{{color:#aaa;border-color:#333}}
+pre{{background:#262626}}.critique .sev{{color:#f66}}.haute .sev{{color:#f93}}.moyenne .sev{{color:#db3}}.basse .sev{{color:#7ad}}}}
+</style></head><body>
 <h1>Rapport d'analyse de logs</h1>
-<p class="meta">{e(meta['fichier'])} · format {e(meta['format'])} · {meta['evenements']} événements ·
-généré le {datetime.now():%d/%m/%Y à %H:%M}</p>
-<div class="cards">{cards}</div>
-<h2>IP les plus signalées</h2>{bars}
-<h2>Alertes</h2>{rows}
-</main></body></html>
+<p class="meta">Fichier : {e(meta['fichier'])} ({e(meta['format'])}) - {meta['evenements']} événements lus -
+{datetime.now():%d/%m/%Y %H:%M}</p>
+<h2>Résumé</h2>
+<p>{stats['alertes']} alerte(s) : {counts}.</p>
+{f'<table class="ips"><tr><th>IP les plus signalées</th><th>Occurrences</th></tr>{ips}</table>' if ips else ''}
+<h2>Alertes</h2>
+{table}
+</body></html>
 """
