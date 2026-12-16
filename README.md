@@ -37,7 +37,6 @@ python -m detecteur exemples/access.log --format html -o rapport.html
 python -m detecteur exemples/access.log --format json -o rapport.json
 ```
 
-<img src="docs/rapport.png" alt="Rapport HTML" width="700">
 
 Le format du log est reconnu tout seul. Les seuils se règlent en ligne de commande (`--seuil-bruteforce`, `--fenetre-bruteforce`, etc., voir `--help`), parce qu'un serveur ouvert sur Internet et un serveur interne n'ont pas du tout le même niveau de bruit.
 
