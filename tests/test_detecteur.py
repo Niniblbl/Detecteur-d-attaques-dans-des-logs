@@ -125,3 +125,18 @@ def test_cli_on_examples(capsys):
 
 def test_cli_missing_file(capsys):
     assert main(["fichier-inexistant.log"]) == 2
+
+
+def test_parse_iso_timestamp_and_sshd_session():
+    e = parsers.parse_ssh_line(
+        "2026-12-16T10:15:32.481920+01:00 srv sshd-session[812]: Failed password for root from 203.0.113.5 port 4022 ssh2", 1999)
+    assert e.time == datetime(2026, 12, 16, 10, 15, 32) and e.kind == "failed"  # l'année vient du log, pas du paramètre
+    assert parsers.guess_format([e.raw]) == "ssh"
+
+
+def test_read_gzip(tmp_path):
+    import gzip
+    archive = tmp_path / "auth.log.2.gz"
+    with gzip.open(archive, "wt", encoding="utf-8") as f:
+        f.write("Dec 16 10:15:32 srv sshd[1]: Failed password for root from 203.0.113.5 port 1 ssh2\n")
+    assert len(list(parsers.iter_file(str(archive)))) == 1

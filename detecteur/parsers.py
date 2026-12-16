@@ -10,7 +10,9 @@ Les lignes qui ne correspondent à aucun format connu sont ignorées et comptée
 
 from __future__ import annotations
 
+import gzip
 import re
+import sys
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterable, Iterator
@@ -20,11 +22,23 @@ from urllib.parse import unquote_plus
 # SSH
 # --------------------------------------------------------------------------
 
-# Exemple : "Dec 16 10:15:32 serveur sshd[1234]: Failed password for root from 203.0.113.5 port 52314 ssh2"
+# Deux formats de date existent selon la configuration de rsyslog :
+# - classique (Ubuntu 22.04 et avant) : "Dec 16 10:15:32 serveur sshd[1234]: Failed password ..."
+# - ISO 8601 (Ubuntu 24.04, Debian 12) : "2026-12-16T10:15:32.123456+01:00 serveur sshd[1234]: ..."
+# Depuis OpenSSH 9.8, le processus peut aussi s'appeler "sshd-session".
 _SYSLOG_PREFIX = re.compile(
     r"^(?P<month>[A-Z][a-z]{2})\s+(?P<day>\d{1,2})\s+(?P<time>\d{2}:\d{2}:\d{2})\s+"
-    r"(?P<host>\S+)\s+sshd\[\d+\]:\s+(?P<message>.*)$"
+    r"(?P<host>\S+)\s+sshd(?:-session)?\[\d+\]:\s+(?P<message>.*)$"
 )
+_ISO_PREFIX = re.compile(
+    r"^(?P<iso>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+"
+    r"(?P<host>\S+)\s+sshd(?:-session)?\[\d+\]:\s+(?P<message>.*)$"
+)
+
+
+def _match_syslog(line: str):
+    return _SYSLOG_PREFIX.match(line) or _ISO_PREFIX.match(line)
+
 
 # Messages sshd utiles, du plus précis au plus général.
 _SSH_PATTERNS = [
@@ -57,18 +71,21 @@ def parse_ssh_line(line: str, year: int, line_no: int = 0) -> SshEvent | None:
 
     Le format syslog ne contient pas l'année : elle est passée en paramètre.
     """
-    head = _SYSLOG_PREFIX.match(line.strip())
+    head = _match_syslog(line.strip())
     if not head:
         return None
     message = head["message"]
     for kind, pattern in _SSH_PATTERNS:
         found = pattern.match(message)
         if found:
-            month = _MONTHS.get(head["month"])
-            if month is None:
-                return None
-            hour, minute, second = (int(x) for x in head["time"].split(":"))
-            time = datetime(year, month, int(head["day"]), hour, minute, second)
+            if "iso" in head.groupdict():
+                time = datetime.fromisoformat(head["iso"])  # l'année est dans la date
+            else:
+                month = _MONTHS.get(head["month"])
+                if month is None:
+                    return None
+                hour, minute, second = (int(x) for x in head["time"].split(":"))
+                time = datetime(year, month, int(head["day"]), hour, minute, second)
             return SshEvent(time, found["ip"], found["user"] or "(vide)", kind, line_no, line.rstrip("\n"))
     return None
 
@@ -136,7 +153,7 @@ def guess_format(lines: Iterable[str], sample: int = 50) -> str:
     for i, line in enumerate(lines):
         if i >= sample:
             break
-        if _SYSLOG_PREFIX.match(line.strip()):
+        if _match_syslog(line.strip()):
             ssh += 1
         elif _COMBINED.match(line.strip()):
             web += 1
@@ -161,6 +178,16 @@ def read_events(lines: Iterable[str], fmt: str, year: int) -> tuple[list, int]:
 
 
 def iter_file(path: str) -> Iterator[str]:
-    """Lit un fichier ligne par ligne, en tolérant les caractères mal encodés."""
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        yield from handle
+    """Lit un fichier ligne par ligne, en tolérant les caractères mal encodés.
+
+    - "-" lit l'entrée standard (ex. : journalctl -u ssh | python -m detecteur -)
+    - un fichier .gz (ancien log archivé par logrotate) est décompressé à la volée
+    """
+    if path == "-":
+        yield from sys.stdin
+    elif path.endswith(".gz"):
+        with gzip.open(path, "rt", encoding="utf-8", errors="replace") as handle:
+            yield from handle
+    else:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            yield from handle

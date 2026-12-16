@@ -22,7 +22,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="detecteur",
         description="Détecte les attaques (force brute, scans, injections…) dans des logs SSH ou web.",
     )
-    p.add_argument("fichier", help="fichier de log à analyser (auth.log, access.log…)")
+    p.add_argument("fichier", help="fichier de log à analyser (auth.log, access.log, .gz accepté, - pour l'entrée standard)")
     p.add_argument("--type", choices=["auto", "ssh", "web"], default="auto",
                    help="format du log (détecté automatiquement par défaut)")
     p.add_argument("--format", choices=["console", "json", "html"], default="console", dest="output",

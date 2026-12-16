@@ -42,6 +42,20 @@ Le format du log est reconnu tout seul. Les seuils se règlent en ligne de comma
 
 Le programme renvoie le code 1 s'il trouve une alerte grave, ce qui permet de l'utiliser dans un script ou une tâche cron.
 
+## Sur un vrai serveur
+
+```bash
+git clone https://github.com/Niniblbl/Detecteur-d-attaques-dans-des-logs.git /opt/detecteur
+cd /opt/detecteur
+sudo python3 -m detecteur /var/log/auth.log
+sudo python3 -m detecteur /var/log/nginx/access.log      # ou /var/log/apache2/access.log
+```
+
+- Les deux formats de date de `auth.log` sont reconnus : l'ancien (`Dec 16 10:15:32`) et l'ISO utilisé par défaut depuis Ubuntu 24.04 (`2026-12-16T10:15:32.123456+01:00`).
+- Les anciens logs archivés (`auth.log.2.gz`) se lisent directement.
+- Sans `auth.log` (système qui n'utilise que journald) : `journalctl -u ssh --since today | python3 -m detecteur -`
+- Pour ne pas lancer l'outil en root, on peut ajouter son utilisateur au groupe `adm`, qui a le droit de lire ces logs.
+
 ## Ce qu'il détecte
 
 Côté SSH :
