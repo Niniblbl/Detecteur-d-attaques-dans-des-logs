@@ -30,8 +30,10 @@ def to_console(alerts: list[Alert], meta: dict, color: bool = True) -> str:
     out = [
         f"Fichier analysé : {meta['fichier']} (format {meta['format']})",
         f"{meta['evenements']} événements lus, {meta['lignes_ignorees']} lignes ignorées.",
-        "",
     ]
+    if "evenements_liste_blanche" in meta:
+        out.append(f"{meta['evenements_liste_blanche']} événements écartés par la liste blanche.")
+    out.append("")
     if not alerts:
         out.append("Aucune activité suspecte détectée.")
         return "\n".join(out)
@@ -60,6 +62,9 @@ def to_html(alerts: list[Alert], meta: dict) -> str:
     e = html.escape
     stats = summary(alerts)
     counts = ", ".join(f"{n} {s}" for s, n in stats["par_severite"].items() if n) or "aucune"
+    allowed = ""
+    if "evenements_liste_blanche" in meta:
+        allowed = f"{meta['evenements_liste_blanche']} écartés par la liste blanche - "
     ips = "".join(
         f"<tr><td>{e(ip)}</td><td>{n}</td></tr>" for ip, n in stats["ip_les_plus_signalees"]
     )
@@ -93,7 +98,7 @@ pre{{background:#262626}}.critique .sev{{color:#f66}}.haute .sev{{color:#f93}}.m
 </style></head><body>
 <h1>Rapport d'analyse de logs</h1>
 <p class="meta">Fichier : {e(meta['fichier'])} ({e(meta['format'])}) - {meta['evenements']} événements lus -
-{datetime.now():%d/%m/%Y %H:%M}</p>
+{allowed}{datetime.now():%d/%m/%Y %H:%M}</p>
 <h2>Résumé</h2>
 <p>{stats['alertes']} alerte(s) : {counts}.</p>
 {f'<table class="ips"><tr><th>IP les plus signalées</th><th>Occurrences</th></tr>{ips}</table>' if ips else ''}

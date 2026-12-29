@@ -4,6 +4,7 @@ Exemples :
     python -m detecteur exemples/auth.log
     python -m detecteur exemples/access.log --format html -o rapport.html
     python -m detecteur /var/log/auth.log --seuil-bruteforce 10 --fenetre-bruteforce 120
+    python -m detecteur /var/log/auth.log --liste-blanche ips_de_confiance.txt
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import sys
 from datetime import datetime
 
 from . import parsers
+from .allowlist import filter_events, load_allowlist
 from .report import to_console, to_html, to_json
 from .rules import Settings, run_rules
 
@@ -30,6 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--sortie", help="écrit le rapport dans ce fichier au lieu de l'afficher")
     p.add_argument("--annee", type=int, default=datetime.now().year,
                    help="année des logs SSH, absente du format syslog (année en cours par défaut)")
+    p.add_argument("--liste-blanche", metavar="FICHIER",
+                   help="IP ou réseaux CIDR de confiance (un par ligne) à ne jamais signaler")
     p.add_argument("--sans-couleur", action="store_true", help="désactive les couleurs dans la console")
     s = Settings()
     p.add_argument("--seuil-bruteforce", type=int, default=s.bruteforce_attempts,
@@ -47,6 +51,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    allowlist = []
+    if args.liste_blanche:
+        try:
+            allowlist = load_allowlist(args.liste_blanche)
+        except OSError as err:
+            print(f"Impossible de lire {args.liste_blanche} : {err.strerror}", file=sys.stderr)
+            return 2
+        except ValueError as err:
+            print(f"Liste blanche invalide ({args.liste_blanche}), {err}", file=sys.stderr)
+            return 2
     try:
         lines = list(parsers.iter_file(args.fichier))
     except OSError as err:
@@ -59,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     events, skipped = parsers.read_events(lines, fmt, args.annee)
+    # Filtré avant les règles : une IP de confiance ne compte ni dans les seuils ni dans les alertes.
+    events, allowed = filter_events(events, allowlist)
     settings = Settings(
         bruteforce_attempts=args.seuil_bruteforce,
         bruteforce_window=args.fenetre_bruteforce,
@@ -68,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     alerts = run_rules(events, fmt, settings)
     meta = {"fichier": args.fichier, "format": fmt, "evenements": len(events), "lignes_ignorees": skipped}
+    if args.liste_blanche:
+        meta["evenements_liste_blanche"] = allowed
 
     if args.output == "json":
         report = to_json(alerts, meta)

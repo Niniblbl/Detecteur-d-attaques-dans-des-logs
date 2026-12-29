@@ -85,6 +85,7 @@ python3 -m detecteur /var/log/auth.log.1 --format json -o /tmp/alerts.json || ma
 | `--seuil-bruteforce N` / `--fenetre-bruteforce S` | Brute-force threshold and time window | 5 / 60 s |
 | `--seuil-enumeration N` | Distinct invalid usernames | 4 |
 | `--seuil-scan N` / `--fenetre-scan S` | 404 threshold and time window | 15 / 60 s |
+| `--liste-blanche FILE` | Trusted IPs or CIDR networks (one per line, `#` for comments), never reported | none |
 
 ## How it works
 
@@ -120,7 +121,7 @@ The test suite covers the parsers, the sliding window, every rule (including the
 - Web signatures only inspect the URL. POST bodies do not appear in access logs.
 - The analysis runs on a file, not in real time. A `--follow` mode similar to `tail -f` is planned.
 - The tool detects but does not block. It is meant to complement fail2ban or a firewall, not replace them.
-- Planned: an IP allowlist, IP reputation (AbuseIPDB), Windows Security events (4624/4625) and export of the rules in Sigma format.
+- Planned: IP reputation (AbuseIPDB), Windows Security events (4624/4625) and export of the rules in Sigma format.
 
 ## Responsible use
 

@@ -140,3 +140,45 @@ def test_read_gzip(tmp_path):
     with gzip.open(archive, "wt", encoding="utf-8") as f:
         f.write("Dec 16 10:15:32 srv sshd[1]: Failed password for root from 203.0.113.5 port 1 ssh2\n")
     assert len(list(parsers.iter_file(str(archive)))) == 1
+
+
+# ---------------------------------------------------------------- liste blanche
+
+def test_parse_allowlist_formats():
+    from detecteur.allowlist import is_allowed, parse_allowlist
+    nets = parse_allowlist(["# commentaire", "", "10.0.0.0/8", "192.0.2.10  # scanner interne", "2001:db8::/32"])
+    assert len(nets) == 3
+    assert is_allowed("10.20.30.40", nets) and is_allowed("192.0.2.10", nets) and is_allowed("2001:db8::1", nets)
+    assert not is_allowed("192.0.2.11", nets) and not is_allowed("203.0.113.5", nets)
+    assert not is_allowed("pas-une-ip", nets)
+
+
+def test_parse_allowlist_rejects_garbage():
+    import pytest
+    from detecteur.allowlist import parse_allowlist
+    with pytest.raises(ValueError, match="ligne 2"):
+        parse_allowlist(["10.0.0.1", "10.0.0.300"])
+
+
+def test_allowlisted_ip_raises_no_alert():
+    from detecteur.allowlist import filter_events, parse_allowlist
+    events = [ssh("failed", "10.0.0.5", "root", s) for s in range(10)]
+    events += [ssh("failed", "203.0.113.5", "root", s) for s in range(10)]
+    kept, removed = filter_events(events, parse_allowlist(["10.0.0.0/24"]))
+    assert removed == 10
+    assert [a.ip for a in ssh_bruteforce(kept, Settings())] == ["203.0.113.5"]
+
+
+def test_cli_allowlist(tmp_path, capsys):
+    allow = tmp_path / "confiance.txt"
+    allow.write_text("192.0.2.77\n")
+    main([str(EXEMPLES / "auth.log"), "--annee", "2026", "--sans-couleur", "--liste-blanche", str(allow)])
+    out = capsys.readouterr().out
+    assert "192.0.2.77" not in out and "écartés par la liste blanche" in out
+
+
+def test_cli_allowlist_invalid(tmp_path, capsys):
+    allow = tmp_path / "confiance.txt"
+    allow.write_text("n'importe quoi\n")
+    assert main([str(EXEMPLES / "auth.log"), "--liste-blanche", str(allow)]) == 2
+    assert "ligne 1" in capsys.readouterr().err

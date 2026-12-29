@@ -83,6 +83,7 @@ python3 -m detecteur /var/log/auth.log.1 --format json -o /tmp/alertes.json || m
 | `--seuil-bruteforce N` / `--fenetre-bruteforce S` | Seuil et fenêtre de la force brute | 5 / 60 s |
 | `--seuil-enumeration N` | Noms d'utilisateur invalides différents | 4 |
 | `--seuil-scan N` / `--fenetre-scan S` | Seuil de réponses 404 et fenêtre | 15 / 60 s |
+| `--liste-blanche FICHIER` | IP ou réseaux CIDR de confiance (un par ligne, `#` pour commenter), jamais signalés | aucune |
 
 ## Fonctionnement
 
@@ -118,7 +119,7 @@ Les tests couvrent les parseurs, la fenêtre glissante, chaque règle (y compris
 - Les signatures web n'inspectent que l'URL : le contenu des requêtes POST n'apparaît pas dans les logs d'accès.
 - L'analyse porte sur un fichier, pas sur un flux en temps réel. Un mode `--suivre`, équivalent de `tail -f`, est prévu.
 - L'outil détecte mais ne bloque pas. Il complète fail2ban ou un pare-feu, il ne les remplace pas.
-- Prévu : une liste blanche d'IP, la réputation des IP (AbuseIPDB), les événements de sécurité Windows (4624/4625) et l'export des règles au format Sigma.
+- Prévu : la réputation des IP (AbuseIPDB), les événements de sécurité Windows (4624/4625) et l'export des règles au format Sigma.
 
 ## Utilisation responsable
 
